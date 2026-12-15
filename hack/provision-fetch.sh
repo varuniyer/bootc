@@ -117,6 +117,33 @@ case "${ID}" in
                 exit 1
             fi
         fi
+        # Temporary: build ostree from a fork so a failed start of
+        # ostree-finalize-staged.service reports why. ostree passes --quiet and
+        # sends systemctl's stderr to /dev/null, so the failure reaches bootc as
+        # "Child process exited with code 1", while systemd logs nothing for a
+        # job that never ran. The branch is the commit the copr builds
+        # (3fafe73f) plus one that keeps stderr and the exit status.
+        # xref https://github.com/bootc-dev/bootc/issues/2622
+        # TODO: Remove this block with the copr block above.
+        ostree_diag_commit=92901c692ea4cc05fe9892dc936f431160361dba
+        dnf -y install which make git autoconf automake libtool pkgconf-pkg-config \
+            zlib-devel libcurl-devel openssl-devel composefs-devel libattr-devel \
+            libarchive-devel xz-devel libselinux-devel libmount-devel fuse-devel \
+            fuse3-devel e2fsprogs-devel libcap-devel gpgme-devel systemd-devel \
+            glib2-devel gobject-introspection-devel dracut bison
+        git clone --quiet --depth 1 --branch finalize-staged-error \
+            https://github.com/varuniyer/ostree /tmp/ostree-diag
+        test "$(git -C /tmp/ostree-diag rev-parse HEAD)" = "${ostree_diag_commit}"
+        (
+            cd /tmp/ostree-diag
+            env NOCONFIGURE=1 ./autogen.sh
+            ./configure --sysconfdir=/etc --prefix=/usr --libdir=/usr/lib64 \
+                --with-openssl --with-selinux --with-composefs \
+                --with-dracut=yesbutnoconf --disable-gtk-doc --with-curl --without-soup
+            make -j"$(nproc)"
+            make install
+        )
+        rm -rf /tmp/ostree-diag
         ;;
 esac
 
